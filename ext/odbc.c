@@ -1861,6 +1861,24 @@ mark_stmt(STMT *q)
  */
 
 static char *
+diagnostic_str2cstr(VALUE str)
+{
+    char *nul;
+
+    /*
+     * Some driver managers return diagnostic records with embedded NUL
+     * bytes. StringValueCStr raises ArgumentError for those strings, hiding
+     * the original ODBC error. Discard malformed trailing bytes after the
+     * first terminator so the useful diagnostic prefix can be reported.
+     */
+    nul = memchr(RSTRING_PTR(str), '\0', RSTRING_LEN(str));
+    if (nul != NULL) {
+	rb_str_resize(str, nul - RSTRING_PTR(str));
+    }
+    return StringValueCStr(str);
+}
+
+static char *
 set_err(const char *msg, int warn)
 {
     VALUE a, v = rb_str_new2("INTERN (0) [RubyODBC]");
@@ -1872,7 +1890,7 @@ set_err(const char *msg, int warn)
     a = rb_ary_new2(1);
     rb_ary_push(a, (v));
     CVAR_SET(Cobj, warn ? IDatatinfo : IDataterror, a);
-    return STR2CSTR(v);
+    return diagnostic_str2cstr(v);
 }
 
 /*
@@ -1950,14 +1968,15 @@ get_err_or_info(SQLHENV henv, SQLHDBC hdbc, SQLHSTMT hstmt, int isinfo)
 		a = rb_ary_new();
 	    }
 	    rb_ary_push(a, (v));
-	    tracemsg(1, fprintf(stderr, "  | %s\n", STR2CSTR(v)););
+	    tracemsg(1, fprintf(stderr, "  | %s\n",
+			       diagnostic_str2cstr(v)););
 	}
     }
     CVAR_SET(Cobj, isinfo ? IDatatinfo : IDataterror, a);
     if (isinfo) {
 	return NULL;
     }
-    return (v0 == Qnil) ? NULL : STR2CSTR(v0);
+    return (v0 == Qnil) ? NULL : diagnostic_str2cstr(v0);
 }
 
 #if defined(HAVE_SQLINSTALLERERROR) || (defined(UNICODE) && defined(HAVE_SQLINSTALLERERRORW))
